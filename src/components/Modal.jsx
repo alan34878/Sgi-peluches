@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 
-// Ventana flotante: cierra con Esc, clic fuera o el botón ✕.
 export default function Modal({ onClose, title, wide = false, children }) {
   const ref = useRef()
   const closeRef = useRef(onClose)

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Header from './components/Header'
 import Footer from './components/Footer'
 import Home from './pages/Home'
@@ -8,55 +8,84 @@ import Equipo from './pages/Equipo'
 import Contacto from './pages/Contacto'
 import useHashRoute from './hooks/useHashRoute'
 import useToast from './hooks/useToast'
+import { authService } from './services/api'
+
+const getStoredSession = () => {
+  try {
+    const token = localStorage.getItem('token')
+    const rawUser = localStorage.getItem('usuario')
+    if (!token || !rawUser) return null
+    return JSON.parse(rawUser)
+  } catch {
+    return null
+  }
+}
 
 export default function App() {
   const route = useHashRoute()
   const { msg, on, toast } = useToast()
-  
-  const [isAdmin, setIsAdmin] = useState(false)
 
-  const handleLogin = (username, password) => {
-    // Verificación de credenciales
-    if (username === 'admin' && password === 'admin123') {
-      setIsAdmin(true)
-      toast('¡Bienvenido Administrador! Acceso concedido 🔓')
-      return true
-    } else {
-      toast('Usuario o contraseña incorrectos ❌')
-      return false
+  const [user, setUser] = useState(getStoredSession)
+
+  useEffect(() => {
+    const syncSession = () => setUser(getStoredSession())
+    window.addEventListener('auth-change', syncSession)
+    window.addEventListener('storage', syncSession)
+    return () => {
+      window.removeEventListener('auth-change', syncSession)
+      window.removeEventListener('storage', syncSession)
     }
+  }, [])
+
+  const hasSession = Boolean(user)
+  const isAdmin = user?.rol === 'admin'
+
+  const handleLoginSuccess = (loggedUser) => {
+    const resolvedUser = loggedUser || getStoredSession()
+    setUser(resolvedUser)
+    const rolLabel = resolvedUser?.rol === 'admin' ? 'Administrador' : 'Operador'
+    toast(`¡Bienvenido ${resolvedUser?.nombre || rolLabel}! Acceso concedido 🔓`)
   }
 
-  const handleLogout = () => {
-    setIsAdmin(false)
-    toast('Sesión de administrador cerrada 🔒')
-    if (location.hash === '#inventario') {
-      location.hash = '#inicio'
+  const handleLogout = async () => {
+    try {
+      await authService.logout()
+    } catch {
+      // Si el token ya expiró o no hay conexión, cerramos la sesión local de todas formas
+    } finally {
+      localStorage.removeItem('token')
+      localStorage.removeItem('usuario')
+      setUser(null)
+      window.dispatchEvent(new Event('auth-change'))
+      toast('Sesión cerrada 🔒')
+      if (location.hash === '#inventario') {
+        location.hash = '#inicio'
+      }
     }
   }
 
   return (
     <>
-      <Header 
-        route={route} 
-        isAdmin={isAdmin} 
-        onLogin={handleLogin} 
-        onLogout={handleLogout} 
+      <Header
+        route={route}
+        isAdmin={isAdmin}
+        user={user}
+        onLoginSuccess={handleLoginSuccess}
+        onLogout={handleLogout}
       />
       <main>
         {route === 'inicio' && <Home key="inicio" toast={toast} />}
         {route === 'modulos' && <Modulos key="modulos" />}
-        
-        {/* Vista protegida: Solo accesible si isAdmin es verdadero */}
+
         {route === 'inventario' && (
-          isAdmin ? (
-            <Inventario key="inventario" toast={toast} />
+          hasSession ? (
+            <Inventario key="inventario" toast={toast} isAdmin={isAdmin} user={user} />
           ) : (
             <section className="page show" style={{ textAlign: 'center', padding: '80px 20px' }}>
               <div style={{ fontSize: '4rem', marginBottom: '16px' }}>🔒</div>
               <h1>Acceso Restringido</h1>
               <p style={{ margin: '14px auto 24px' }}>
-                Debes iniciar sesión con la cuenta de Administrador desde la barra superior.
+                Debes iniciar sesión desde la barra superior para acceder al inventario.
               </p>
             </section>
           )

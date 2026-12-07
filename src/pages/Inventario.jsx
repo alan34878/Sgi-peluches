@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import Button from '../components/Button'
 import Dashboard from '../components/Dashboard'
+import InventoryChart from '../components/InventoryChart'
 import Filters from '../components/Filters'
 import EmptyState from '../components/EmptyState'
 import Modal from '../components/Modal'
@@ -8,8 +9,9 @@ import ProductForm from '../components/ProductForm'
 import ProductModal from '../components/ProductModal'
 import { useInventory } from '../context/InventoryContext'
 import { filterProducts, getStatus, money } from '../data'
+import { generarReporteInventarioPDF } from '../utils/reportePdf'
 
-export default function Inventario({ toast }) {
+export default function Inventario({ toast, isAdmin = false }) {
   const { products, add, update, remove, reset } = useInventory()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('todos')
@@ -21,41 +23,84 @@ export default function Inventario({ toast }) {
   const list = useMemo(() => filterProducts(products, { q, status, category }), [products, q, status, category])
   const clear = () => { setQ(''); setStatus('todos'); setCategory('todas') }
 
-  const save = (data) => {
-    if (editing === 'new') { add(data); toast('Peluche agregado ✅') }
-    else { update(editing.id, data); toast('Cambios guardados ✅') }
-    setEditing(null)
+  const handleExportPdf = () => {
+    if (!list.length) {
+      toast('No hay peluches para exportar en PDF')
+      return
+    }
+    generarReporteInventarioPDF(list, { q, status, category })
+    toast('Reporte PDF descargado 📄')
   }
+
+  const save = async (data) => {
+    try {
+      if (editing === 'new') {
+        await add(data)
+        toast('Peluche agregado ✅')
+      } else {
+        await update(editing.id, data)
+        toast('Cambios guardados ✅')
+      }
+      setEditing(null)
+    } catch (err) {
+      toast(err?.response?.data?.mensaje || 'No se pudo guardar el peluche ❌')
+    }
+  }
+
   const askDelete = (p) => setConfirm({
-    title: `¿Eliminar ${p.name}?`, text: 'Se quitará de la lista y de su historial. No se puede deshacer.', label: 'Eliminar',
-    run: () => { remove(p.id); toast('Peluche eliminado') },
+    title: `¿Eliminar ${p.name}?`,
+    text: 'Se desactivará en el inventario. ¿Deseas continuar?',
+    label: 'Eliminar',
+    run: async () => {
+      try {
+        await remove(p.id)
+        toast('Peluche eliminado')
+      } catch (err) {
+        toast(err?.response?.data?.mensaje || 'No se pudo eliminar el peluche ❌')
+      }
+    },
   })
+
   const askReset = () => setConfirm({
-    title: '¿Restablecer los datos de ejemplo?', text: 'Se perderán los cambios que hiciste en el inventario.', label: 'Restablecer',
-    run: () => { reset(); clear(); toast('Datos de ejemplo restaurados') },
+    title: '¿Recargar datos desde el servidor?',
+    text: 'Se volverá a consultar el inventario actual desde la base de datos.',
+    label: 'Recargar',
+    run: async () => {
+      try {
+        await reset()
+        clear()
+        toast('Inventario actualizado desde el servidor')
+      } catch (err) {
+        toast(err?.response?.data?.mensaje || 'No se pudo actualizar el inventario ❌')
+      }
+    },
   })
 
   return (
     <section className="page show">
       <h1>Inventario de peluches</h1>
-      <p style={{ marginTop: 14 }}>Agrega, edita o elimina peluches. Los cambios se guardan en este navegador.</p>
+      <p style={{ marginTop: 14 }}>Agrega, edita o elimina peluches conectados al servidor.</p>
 
       <Dashboard products={products} />
+      <InventoryChart products={products} />
 
       <div className="toolbar">
         <input className="search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre o SKU" aria-label="Buscar peluches" />
         <div className="row">
-          <Button onClick={() => setEditing('new')}>＋ Agregar peluche</Button>
-          <Button variant="alt" onClick={askReset}>Restablecer datos</Button>
+          {isAdmin && (
+            <Button onClick={() => setEditing('new')}>＋ Agregar peluche</Button>
+          )}
+          <Button variant="alt" onClick={handleExportPdf}>📄 Exportar PDF</Button>
+          <Button variant="alt" onClick={askReset}>Actualizar lista</Button>
         </div>
       </div>
       <Filters status={status} onStatus={setStatus} category={category} onCategory={setCategory} />
 
       {list.length === 0 ? (
         products.length === 0 ? (
-          <EmptyState title="Tu inventario está vacío" text="Agrega tu primer peluche o restaura los datos de ejemplo.">
-            <Button onClick={() => setEditing('new')}>Agregar peluche</Button>
-            <Button variant="alt" onClick={reset}>Cargar ejemplos</Button>
+          <EmptyState title="Tu inventario está vacío" text="Agrega tu primer peluche o actualiza desde el servidor.">
+            {isAdmin && <Button onClick={() => setEditing('new')}>Agregar peluche</Button>}
+            <Button variant="alt" onClick={reset}>Actualizar</Button>
           </EmptyState>
         ) : (
           <EmptyState
@@ -84,8 +129,12 @@ export default function Inventario({ toast }) {
                     <td><span className={`badge ${cls}`}>{label}</span></td>
                     <td>
                       <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-                        <Button size="sm" variant="alt" onClick={() => setEditing(p)}>Editar</Button>
-                        <Button size="sm" variant="danger" onClick={() => askDelete(p)}>Eliminar</Button>
+                        {isAdmin && (
+                          <>
+                            <Button size="sm" variant="alt" onClick={() => setEditing(p)}>Editar</Button>
+                            <Button size="sm" variant="danger" onClick={() => askDelete(p)}>Eliminar</Button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -113,7 +162,7 @@ export default function Inventario({ toast }) {
           <h2>{confirm.title}</h2>
           <p style={{ margin: '10px 0 22px' }}>{confirm.text}</p>
           <div className="row">
-            <Button variant="danger" onClick={() => { confirm.run(); setConfirm(null) }}>{confirm.label}</Button>
+            <Button variant="danger" onClick={async () => { await confirm.run(); setConfirm(null) }}>{confirm.label}</Button>
             <Button variant="mint" onClick={() => setConfirm(null)}>Cancelar</Button>
           </div>
         </Modal>

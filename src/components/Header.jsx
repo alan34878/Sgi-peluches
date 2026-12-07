@@ -1,22 +1,47 @@
 import { useEffect, useState } from 'react'
 import Button from './Button'
+import LoginView from './LoginView'
+import { authService } from '../services/api'
 
-export default function Header({ route, isAdmin, onLogin, onLogout }) {
+const getStoredUser = () => {
+  try {
+    const raw = localStorage.getItem('usuario')
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+export default function Header({ route, isAdmin, user: propUser, onLoginSuccess, onLogout }) {
   const [small, setSmall] = useState(false)
   const [open, setOpen] = useState(false)
   const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
-  
-  // Estados para el Modal de Login
   const [showModal, setShowModal] = useState(false)
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
+  const [user, setUser] = useState(() => propUser || getStoredUser())
+
+  useEffect(() => {
+    if (propUser !== undefined) setUser(propUser)
+  }, [propUser])
+
+  useEffect(() => {
+    const syncAuth = () => setUser(getStoredUser())
+    window.addEventListener('auth-change', syncAuth)
+    window.addEventListener('storage', syncAuth)
+    return () => {
+      window.removeEventListener('auth-change', syncAuth)
+      window.removeEventListener('storage', syncAuth)
+    }
+  }, [])
+
+  const hasSession = Boolean(user || isAdmin)
+  const effectiveAdmin = Boolean(isAdmin || user?.rol === 'admin')
 
   const LINKS = [
-    ['inicio', 'Inicio'], 
-    ['modulos', 'Módulos'], 
-    ...(isAdmin ? [['inventario', 'Inventario']] : []),
-    ['equipo', 'Equipo'], 
-    ['contacto', 'Contacto']
+    ['inicio', 'Inicio'],
+    ['modulos', 'Módulos'],
+    ...(hasSession ? [['inventario', 'Inventario']] : []),
+    ['equipo', 'Equipo'],
+    ['contacto', 'Contacto'],
   ]
 
   useEffect(() => {
@@ -32,13 +57,23 @@ export default function Header({ route, isAdmin, onLogin, onLogout }) {
 
   useEffect(() => setOpen(false), [route])
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    const success = onLogin(username, password)
-    if (success) {
-      setShowModal(false)
-      setUsername('')
-      setPassword('')
+  const handleLoginDone = (loggedUser) => {
+    setUser(loggedUser || getStoredUser())
+    setShowModal(false)
+    onLoginSuccess?.(loggedUser)
+  }
+
+  const handleLogoutClick = async () => {
+    try {
+      await authService.logout()
+    } catch {
+      
+    } finally {
+      localStorage.removeItem('token')
+      localStorage.removeItem('usuario')
+      setUser(null)
+      window.dispatchEvent(new Event('auth-change'))
+      onLogout?.()
     }
   }
 
@@ -54,18 +89,21 @@ export default function Header({ route, isAdmin, onLogin, onLogout }) {
           </nav>
 
           <div className="tools">
-            {/* Botón de Login / Sesión Admin al lado del tema */}
-            {isAdmin ? (
-              <Button size="sm" variant="danger" onClick={onLogout}>
-                Cerrar sesión
-              </Button>
+            {hasSession ? (
+              <>
+                <span className="badge" style={{ fontSize: '0.8rem' }}>
+                  {user?.nombre || user?.email || 'Usuario'} ({effectiveAdmin ? 'admin' : user?.rol || 'operador'})
+                </span>
+                <Button size="sm" variant="danger" onClick={handleLogoutClick}>
+                  Cerrar sesión
+                </Button>
+              </>
             ) : (
               <Button size="sm" variant="mint" onClick={() => setShowModal(true)}>
                 🔐 Admin
               </Button>
             )}
 
-            {/* Botón de Claro / Oscuro */}
             <Button size="sm" variant="alt" aria-label="Cambiar tema" onClick={() => setDark((d) => !d)}>
               {dark ? '☀️' : '🌙'}
             </Button>
@@ -77,48 +115,11 @@ export default function Header({ route, isAdmin, onLogin, onLogout }) {
         </div>
       </header>
 
-      {/* Ventana Emergente (Modal) para inicio de sesión */}
       {showModal && (
         <div className="overlay" onClick={() => setShowModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '400px' }}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '460px' }}>
             <button className="x" onClick={() => setShowModal(false)} aria-label="Cerrar">✕</button>
-            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-              <div style={{ fontSize: '3rem' }}>🔐</div>
-              <h2>Acceso Administrador</h2>
-              <p style={{ fontSize: '0.9rem', marginTop: '6px' }}>Ingresa tus credenciales para acceder al inventario.</p>
-            </div>
-
-            <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '14px', maxWidth: 'none' }}>
-              <div className="field">
-                <label>Usuario:</label>
-                <input 
-                  type="text" 
-                  placeholder="ej: admin" 
-                  value={username} 
-                  onChange={(e) => setUsername(e.target.value)}
-                  required 
-                />
-              </div>
-
-              <div className="field">
-                <label>Contraseña:</label>
-                <input 
-                  type="password" 
-                  placeholder="••••••••" 
-                  value={password} 
-                  onChange={(e) => setPassword(e.target.value)}
-                  required 
-                />
-              </div>
-
-              <p style={{ fontSize: '0.8rem', color: 'var(--soft)', margin: 0 }}>
-                💡 Credenciales de prueba: <strong>admin</strong> / <strong>admin123</strong>
-              </p>
-
-              <div className="row" style={{ marginTop: '10px' }}>
-                <Button type="submit" style={{ width: '100%' }}>Iniciar Sesión</Button>
-              </div>
-            </form>
+            <LoginView onLoginSuccess={handleLoginDone} />
           </div>
         </div>
       )}

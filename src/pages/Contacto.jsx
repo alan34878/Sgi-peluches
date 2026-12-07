@@ -3,7 +3,7 @@ import Button from '../components/Button'
 export default function Contacto({ toast }) {
   const onSubmit = (e) => {
     e.preventDefault()
-    // Aquí puedes conectar tu API (fetch/axios) para enviar el mensaje.
+
     e.target.reset()
     toast('¡Mensaje enviado! Te responderemos pronto 💌')
   }

@@ -1,5 +1,4 @@
-// Datos base, utilidades y reglas del inventario.
-export const CURRENCY = '$' // cambia aquí tu moneda (ej. 'Bs')
+export const CURRENCY = 'Bs' // cambiar la moneda tu moneda 
 export const CATEGORIES = ['Gigantes', 'Medianos', 'Animales del bosque']
 export const SIZES = ['Pequeño', 'Mediano', 'Grande', 'Gigante']
 export const MATERIALS = ['Felpa suave', 'Algodón', 'Peluche antialérgico', 'Terciopelo']
@@ -23,13 +22,17 @@ export const filterProducts = (ps, { q = '', status = 'todos', category = 'todas
   )
 
 // Registra una compra (+) o entrega (−) y avisa si cruza el stock mínimo.
-export function applyMove(p, d, move, toast) {
+export async function applyMove(p, d, move, toast) {
   if (p.stock + d < 0) return toast(`No hay stock de ${p.name} para entregar`)
   const before = getStatus(p)[1]
   const next = { ...p, stock: p.stock + d }
-  move(p.id, d)
-  if (d < 0 && getStatus(next)[1] !== before) {
-    toast(next.stock === 0 ? `¡${p.name} se agotó!` : `Alerta: ${p.name} llegó al stock mínimo`)
+  try {
+    await move(p.id, d)
+    if (d < 0 && getStatus(next)[1] !== before) {
+      toast(next.stock === 0 ? `¡${p.name} se agotó!` : `Alerta: ${p.name} llegó al stock mínimo`)
+    }
+  } catch (err) {
+    toast(err?.response?.data?.mensaje || 'No se pudo actualizar el stock en el servidor')
   }
 }
 
